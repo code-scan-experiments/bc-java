@@ -333,6 +333,16 @@ public class Properties
     public static final String PBE_MAX_SCRYPT_MEMORY = "org.bouncycastle.pbe.max_scrypt_memory";
 
     /**
+     * Upper bound on the scrypt work factor N * r * p (CPU time scales with this product, RFC
+     * 7914) honoured when decrypting a PBES2-protected PKCS#8 / PEM private key. The parameters
+     * travel in the unauthenticated container, so an unbounded product is a CPU-exhaustion vector
+     * even within the memory budget. Default is {@link #PBE_MAX_SCRYPT_MEMORY} / 128 (8388608 =
+     * 2^23 with the default 1 GiB budget), so any p = 1 key the memory budget admits is still
+     * admitted (e.g. N = 2^20, r = 8, p = 1). Read via {@link #asInteger(String, int)}.
+     */
+    public static final String PBE_MAX_SCRYPT_WORK = "org.bouncycastle.pbe.max_scrypt_work";
+
+    /**
      * Upper bound on the RFC 4211 PKMAC / CMP password-based-MAC iteration count honoured when no
      * explicit ceiling was supplied to {@code org.bouncycastle.cert.crmf.PKMACBuilder}. The count
      * travels in the (unauthenticated) PBMParameter of an incoming CMP message and drives an
