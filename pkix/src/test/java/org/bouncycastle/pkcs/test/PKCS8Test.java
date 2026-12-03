@@ -5,8 +5,12 @@ import java.security.Security;
 
 import junit.framework.TestCase;
 import org.bouncycastle.asn1.DERNull;
+import org.bouncycastle.asn1.misc.MiscObjectIdentifiers;
+import org.bouncycastle.asn1.misc.ScryptParams;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo;
+import org.bouncycastle.asn1.pkcs.EncryptionScheme;
+import org.bouncycastle.asn1.pkcs.KeyDerivationFunc;
 import org.bouncycastle.asn1.pkcs.PBES2Parameters;
 import org.bouncycastle.asn1.pkcs.PBKDF2Params;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
@@ -16,6 +20,7 @@ import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.crypto.util.PBKDFConfig;
 import org.bouncycastle.crypto.util.ScryptConfig;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8DecryptorProviderBuilder;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfoBuilder;
 import org.bouncycastle.pkcs.PKCSException;
@@ -220,6 +225,107 @@ public class PKCS8Test
             {
                 System.setProperty(Properties.PBE_MAX_ITERATION_COUNT, old);
             }
+        }
+    }
+
+    public void testScryptWorkFactorBound()
+        throws Exception
+    {
+        PKCS8EncryptedPrivateKeyInfo encInfo = new PKCS8EncryptedPrivateKeyInfoBuilder(scryptKey).build(
+            new JcePKCSPBEOutputEncryptorBuilder(new ScryptConfig.Builder(1024, 8, 2).build(), NISTObjectIdentifiers.id_aes256_CBC)
+                .setProvider("BC")
+                .build("Rabbit".toCharArray()));
+
+        String oldMemory = System.getProperty(Properties.PBE_MAX_SCRYPT_MEMORY);
+        String oldWork = System.getProperty(Properties.PBE_MAX_SCRYPT_WORK);
+        System.clearProperty(Properties.PBE_MAX_SCRYPT_MEMORY);
+        System.setProperty(Properties.PBE_MAX_SCRYPT_WORK, "8192");
+        try
+        {
+            assertScryptWorkFactorRejected(encInfo, false);
+            assertScryptWorkFactorRejected(encInfo, true);
+
+            System.clearProperty(Properties.PBE_MAX_SCRYPT_WORK);
+            PrivateKeyInfo pkInfo = decryptScrypt(encInfo, false);
+            assertTrue(Arrays.areEqual(scryptKey, pkInfo.getEncoded()));
+            pkInfo = decryptScrypt(encInfo, true);
+            assertTrue(Arrays.areEqual(scryptKey, pkInfo.getEncoded()));
+        }
+        finally
+        {
+            restoreProperty(Properties.PBE_MAX_SCRYPT_MEMORY, oldMemory);
+            restoreProperty(Properties.PBE_MAX_SCRYPT_WORK, oldWork);
+        }
+    }
+
+    public void testScryptLargeParallelizationRejected()
+        throws Exception
+    {
+        String oldMemory = System.getProperty(Properties.PBE_MAX_SCRYPT_MEMORY);
+        String oldWork = System.getProperty(Properties.PBE_MAX_SCRYPT_WORK);
+        System.clearProperty(Properties.PBE_MAX_SCRYPT_MEMORY);
+        System.clearProperty(Properties.PBE_MAX_SCRYPT_WORK);
+        try
+        {
+            EncryptedPrivateKeyInfo original = EncryptedPrivateKeyInfo.getInstance(pkcs8Scrypt);
+            PBES2Parameters pbes2 = PBES2Parameters.getInstance(original.getEncryptionAlgorithm().getParameters());
+            ScryptParams originalParams = ScryptParams.getInstance(pbes2.getKeyDerivationFunc().getParameters());
+            ScryptParams largeParams = new ScryptParams(
+                originalParams.getSalt(), BigInteger.valueOf(1024), BigInteger.valueOf(8), BigInteger.valueOf(262144),
+                originalParams.getKeyLength());
+            KeyDerivationFunc keyDerivationFunc = new KeyDerivationFunc(MiscObjectIdentifiers.id_scrypt, largeParams);
+            EncryptionScheme encryptionScheme = pbes2.getEncryptionScheme();
+            AlgorithmIdentifier algorithm = new AlgorithmIdentifier(
+                PKCSObjectIdentifiers.id_PBES2, new PBES2Parameters(keyDerivationFunc, encryptionScheme));
+            PKCS8EncryptedPrivateKeyInfo encInfo = new PKCS8EncryptedPrivateKeyInfo(
+                new EncryptedPrivateKeyInfo(algorithm, original.getEncryptedData()));
+
+            assertScryptWorkFactorRejected(encInfo, false);
+            assertScryptWorkFactorRejected(encInfo, true);
+        }
+        finally
+        {
+            restoreProperty(Properties.PBE_MAX_SCRYPT_MEMORY, oldMemory);
+            restoreProperty(Properties.PBE_MAX_SCRYPT_WORK, oldWork);
+        }
+    }
+
+    private void assertScryptWorkFactorRejected(PKCS8EncryptedPrivateKeyInfo encInfo, boolean openSSL)
+        throws Exception
+    {
+        try
+        {
+            decryptScrypt(encInfo, openSSL);
+            fail("excessive scrypt work factor accepted");
+        }
+        catch (PKCSException e)
+        {
+            assertTrue("unexpected message: " + e.getMessage(), e.getMessage().indexOf("scrypt work factor") >= 0);
+        }
+    }
+
+    private PrivateKeyInfo decryptScrypt(PKCS8EncryptedPrivateKeyInfo encInfo, boolean openSSL)
+        throws Exception
+    {
+        if (openSSL)
+        {
+            return encInfo.decryptPrivateKeyInfo(
+                new JceOpenSSLPKCS8DecryptorProviderBuilder().setProvider("BC").build("Rabbit".toCharArray()));
+        }
+
+        return encInfo.decryptPrivateKeyInfo(
+            new JcePKCSPBEInputDecryptorProviderBuilder().setProvider("BC").build("Rabbit".toCharArray()));
+    }
+
+    private void restoreProperty(String name, String value)
+    {
+        if (value == null)
+        {
+            System.clearProperty(name);
+        }
+        else
+        {
+            System.setProperty(name, value);
         }
     }
 

@@ -53,6 +53,7 @@ public class Properties
     public static final String BCFKS_STORE_IT_COUNT = "org.bouncycastle.bcfks.store_it_count";
     public static final String PBE_MAX_ITERATION_COUNT = "org.bouncycastle.pbe.max_iteration_count";
     public static final String PBE_MAX_SCRYPT_MEMORY = "org.bouncycastle.pbe.max_scrypt_memory";
+    public static final String PBE_MAX_SCRYPT_WORK = "org.bouncycastle.pbe.max_scrypt_work";
     public static final String PKMAC_MAX_ITERATION_COUNT = "org.bouncycastle.pkmac.max_iteration_count";
     public static final String X509_MAX_POLICY_NODES = "org.bouncycastle.x509.max_policy_nodes";
     public static final String X509_MAX_CERT_PATH_BUILD_NODES = "org.bouncycastle.x509.max_cert_path_build_nodes";

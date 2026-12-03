@@ -226,6 +226,17 @@ public class JceOpenSSLPKCS8DecryptorProviderBuilder
         {
             throw new IOException("scrypt cost parameters require more than " + maxMemory + " bytes");
         }
+
+        // scrypt's CPU cost is proportional to N * r * p (p SMix calls of ~2N BlockMix, each 2r
+        // Salsa20/8 cores), which the per-parameter memory bounds above do not limit: N and p can
+        // both sit at their memory caps at once. Bound the product as well, by default to the
+        // work of the largest p = 1 derivation the memory budget admits.
+        long maxWork = Properties.asInteger(Properties.PBE_MAX_SCRYPT_WORK, (int)(maxMemory / 128));
+        BigInteger work = n.multiply(r).multiply(p);
+        if (work.compareTo(BigInteger.valueOf(maxWork)) > 0)
+        {
+            throw new IOException("scrypt work factor (N*r*p = " + work + ") greater than " + maxWork);
+        }
     }
 
     private static int checkIterationCount(BigInteger ic)
